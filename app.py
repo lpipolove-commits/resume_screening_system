@@ -27,6 +27,43 @@ st.set_page_config(
 
 CUSTOM_CSS = """
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap');
+
+    :root {
+        --app-font: 'Noto Sans Thai', 'Sarabun', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    html, body, .stApp, [class*="css"], [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
+        font-family: var(--app-font) !important;
+        font-size: 15px;
+        line-height: 1.65;
+    }
+
+    /* ฟอนต์ส่วนคำตอบของ AI Agent และข้อความแชทให้อ่านง่าย สบายตา */
+    [data-testid="stChatMessage"],
+    [data-testid="stChatMessage"] p,
+    [data-testid="stChatMessage"] li,
+    [data-testid="stChatMessage"] span,
+    [data-testid="stChatMessage"] div,
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li {
+        font-family: 'Sarabun', 'Noto Sans Thai', sans-serif !important;
+        font-size: 1.02rem !important;
+        line-height: 1.75 !important;
+        letter-spacing: 0.01em;
+    }
+
+    [data-testid="stChatMessage"] code,
+    [data-testid="stMarkdownContainer"] code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+        font-size: 0.9em !important;
+    }
+
+    [data-testid="stChatInput"] textarea,
+    input, textarea, select {
+        font-family: var(--app-font) !important;
+    }
+
     .stApp {
         background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 50%, #f8fafc 100%);
     }
@@ -60,7 +97,7 @@ CUSTOM_CSS = """
         color: #dbeafe;
         margin: 0;
         max-width: 780px;
-        line-height: 1.6;
+        line-height: 1.65;
     }
     .hr-banner {
         background: linear-gradient(120deg, #1e1b4b 0%, #1d4ed8 60%, #0284c7 100%);
@@ -76,7 +113,7 @@ CUSTOM_CSS = """
         margin: 0 0 0.25rem 0;
     }
     .hr-banner-sub {
-        font-size: 0.92rem;
+        font-size: 0.95rem;
         color: #e0f2fe;
         margin: 0;
     }
@@ -98,7 +135,7 @@ CUSTOM_CSS = """
         border-top-color: #d97706;
     }
     .kpi-label {
-        font-size: 0.82rem;
+        font-size: 0.85rem;
         color: #64748b;
         font-weight: 600;
         margin-bottom: 0.25rem;
@@ -110,7 +147,7 @@ CUSTOM_CSS = """
         line-height: 1.2;
     }
     .kpi-hint {
-        font-size: 0.78rem;
+        font-size: 0.8rem;
         color: #475569;
         margin-top: 0.25rem;
     }
@@ -127,7 +164,7 @@ CUSTOM_CSS = """
         align-items: center;
         padding: 0.35rem 0;
         border-bottom: 1px dashed #f1f5f9;
-        font-size: 0.92rem;
+        font-size: 0.94rem;
     }
     .legend-left {
         display: flex;
@@ -170,9 +207,9 @@ CUSTOM_CSS = """
         margin-bottom: 0.35rem;
     }
     .feature-desc {
-        font-size: 0.92rem;
+        font-size: 0.95rem;
         color: #475569;
-        line-height: 1.55;
+        line-height: 1.6;
         margin: 0;
     }
     div[data-testid="stExpander"] {
@@ -287,7 +324,6 @@ def _build_candidate_pdf(cand: dict, score: int | None = None) -> bytes:
 
 
 def _calculate_candidate_score(cand: dict, query: str = "") -> tuple[int, str]:
-    """คำนวณคะแนนความครบถ้วนและความสอดคล้องของเรซูเม่ (0-100 คะแนน)"""
     name = (cand.get("name") or "").strip()
     role = (cand.get("target_role") or "").strip()
     contact = (cand.get("contact") or "").strip()
@@ -316,7 +352,7 @@ def _calculate_candidate_score(cand: dict, query: str = "") -> tuple[int, str]:
     combined_lower = f"{name} {role} {contact} {resp} {resume_text}".lower()
     keywords = [
         "python", "sql", "data", "analyst", "excel", "power bi", "tableau",
-        "marketing", "seo", "ads", "react", "javascript", "java", "machine learning",
+        "react", "javascript", "java", "machine learning",
         "ai", "management", "project", "communication", "sales", "finance",
     ]
     matched_kw = sum(1 for kw in keywords if kw in combined_lower)
@@ -346,7 +382,6 @@ def _calculate_candidate_score(cand: dict, query: str = "") -> tuple[int, str]:
 
 
 def _render_donut_overview(candidates: list[dict]):
-    """แสดง Donut Chart สรุปสัดส่วนผู้สมัครตามตำแหน่งงาน พร้อมตัวเลขรวมตรงกลาง"""
     roles = [
         (c.get("target_role") or "ไม่ระบุตำแหน่ง").strip()
         for c in candidates
@@ -355,12 +390,12 @@ def _render_donut_overview(candidates: list[dict]):
     total_count = int(counts.sum())
 
     palette = [
-        "#6e699c",  # ม่วงอมเทา
-        "#a47ec8",  # ม่วงอ่อน
-        "#c9e8ea",  # ฟ้าอมเขียวมินต์
-        "#2171c7",  # น้ำเงินสด
-        "#0d9488",  # เขียวอมฟ้า
-        "#d97706",  # ส้มอำพัน
+        "#6e699c",
+        "#a47ec8",
+        "#c9e8ea",
+        "#2171c7",
+        "#0d9488",
+        "#d97706",
     ]
 
     df_donut = pd.DataFrame({
@@ -422,16 +457,6 @@ def _render_donut_overview(candidates: list[dict]):
             )
         )
 
-        pct_labels = (
-            alt.Chart(df_donut[df_donut["Percent"] >= 6])
-            .mark_text(radius=88, fill="#ffffff", fontSize=13, fontWeight="bold")
-            .encode(
-                theta=alt.Theta(field="Count", type="quantitative", stack=True),
-                text=alt.Text("Percent:Q", format="d"),
-            )
-        )
-
-        # ป้ายตัวเลขตรงกลางวงแหวน (ใช้ % สำหรับ Altair format)
         pct_text = (
             alt.Chart(df_donut[df_donut["Percent"] >= 6])
             .mark_text(radius=88, fill="#ffffff", fontSize=13, fontWeight="bold")
