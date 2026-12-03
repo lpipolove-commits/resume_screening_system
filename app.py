@@ -84,12 +84,12 @@ CUSTOM_CSS = """
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 0.3rem 0;
+        padding: 0.35rem 0;
         border-bottom: 1px dashed #f1f5f9;
         font-size: 0.88rem;
     }
-    .legend-left { display: flex; align-items: center; gap: 0.45rem; color: #334155; }
-    .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .legend-left { display: flex; align-items: center; gap: 0.5rem; color: #334155; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .legend-pct { font-weight: 700; color: #0f172a; }
 
     div[data-testid="stExpander"] {
@@ -216,25 +216,23 @@ def _calculate_candidate_score(cand: dict, query: str = "") -> tuple[int, str]:
     return score, level
 
 
-def _render_donut_overview(candidates: list[dict]):
-    roles = [(c.get("target_role") or "ไม่ระบุตำแหน่ง").strip() for c in candidates]
-    counts = pd.Series(roles).value_counts()
-    total_count = int(counts.sum())
-    if total_count <= 0:
-        return
+def _build_donut_html(
+    title: str,
+    center_value: str,
+    center_label: str,
+    items: list[tuple[str, str, int, str]],
+):
+    """สร้างการ์ด Donut Chart สไตล์เดียวกัน (items: [(label, sub_text, pct, color), ...])"""
+    total_pct = sum(max(0, it[2]) for it in items)
+    if total_pct <= 0:
+        total_pct = 100
 
-    palette = ["#4f46e5", "#0284c7", "#0d9488", "#d97706", "#7c3aed", "#db2777"]
     gradient_parts = []
     current_deg = 0.0
-    rows = []
-
-    for i, (role_name, cnt) in enumerate(counts.items()):
-        cnt_int = int(cnt)
-        pct = round((cnt_int / total_count) * 100)
-        sweep_deg = (cnt_int / total_count) * 360.0
+    for _, _, pct, color in items:
+        val = max(0, pct)
+        sweep_deg = (val / total_pct) * 360.0
         next_deg = current_deg + sweep_deg
-        color = palette[i % len(palette)]
-
         gap = min(1.5, sweep_deg * 0.04)
         s_start = current_deg + (gap / 2 if sweep_deg > 3 else 0)
         s_end = max(s_start, next_deg - (gap / 2 if sweep_deg > 3 else 0))
@@ -242,27 +240,28 @@ def _render_donut_overview(candidates: list[dict]):
         gradient_parts.append(f"{color} {s_start:.2f}deg {s_end:.2f}deg")
         if gap > 0 and sweep_deg > 3:
             gradient_parts.append(f"#ffffff {s_end:.2f}deg {next_deg:.2f}deg")
-
-        rows.append({"role": role_name, "count": cnt_int, "pct": pct, "color": color})
         current_deg = next_deg
 
-    conic_css = ", ".join(gradient_parts)
+    conic_css = ", ".join(gradient_parts) if gradient_parts else "#e2e8f0 0deg 360deg"
 
     st.markdown('<div class="donut-panel">', unsafe_allow_html=True)
-    c_left, c_right = st.columns([1.2, 1], vertical_alignment="center")
+    c_left, c_right = st.columns([1.25, 1], vertical_alignment="center")
 
     with c_left:
-        st.markdown("<div style='font-weight:700; font-size:0.98rem; margin-bottom:0.4rem;'>📌 สัดส่วนผู้สมัครตามตำแหน่ง</div>", unsafe_allow_html=True)
-        for r in rows:
+        st.markdown(
+            f"<div style='font-weight:700; font-size:0.98rem; margin-bottom:0.4rem;'>{title}</div>",
+            unsafe_allow_html=True,
+        )
+        for label, sub_text, pct, color in items:
             st.markdown(
                 f"""
                 <div class="legend-row">
                     <div class="legend-left">
-                        <span class="legend-dot" style="background:{r['color']};"></span>
-                        <span style="font-weight:600;">{r['role']}</span>
-                        <span style="color:#64748b; font-size:0.8rem;">({r['count']} คน)</span>
+                        <span class="legend-dot" style="background:{color};"></span>
+                        <span style="font-weight:600;">{label}</span>
+                        <span style="color:#64748b; font-size:0.8rem;">{sub_text}</span>
                     </div>
-                    <span class="legend-pct">{r['pct']}%</span>
+                    <span class="legend-pct">{pct}%</span>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -282,11 +281,11 @@ def _render_donut_overview(candidates: list[dict]):
                         width:110px; height:110px; border-radius:50%; background:#ffffff;
                         display:flex; flex-direction:column; align-items:center; justify-content:center;
                     ">
-                        <div style="font-size:1.6rem; font-weight:800; color:#0f172a; line-height:1;">
-                            {total_count:,}
+                        <div style="font-size:1.55rem; font-weight:800; color:#0f172a; line-height:1;">
+                            {center_value}
                         </div>
                         <div style="font-size:0.75rem; font-weight:600; color:#64748b; margin-top:0.2rem;">
-                            ผู้สมัครรวม
+                            {center_label}
                         </div>
                     </div>
                 </div>
@@ -295,6 +294,58 @@ def _render_donut_overview(candidates: list[dict]):
             unsafe_allow_html=True,
         )
     st.markdown("</div>", unsafe_allow_html=True)
+
+
+def _render_donut_overview(candidates: list[dict]):
+    roles = [(c.get("target_role") or "ไม่ระบุตำแหน่ง").strip() for c in candidates]
+    counts = pd.Series(roles).value_counts()
+    total_count = int(counts.sum())
+    if total_count <= 0:
+        return
+
+    palette = ["#4f46e5", "#0284c7", "#0d9488", "#d97706", "#7c3aed", "#db2777"]
+    items = []
+    for i, (role_name, cnt) in enumerate(counts.items()):
+        cnt_int = int(cnt)
+        pct = round((cnt_int / total_count) * 100)
+        items.append((role_name, f"({cnt_int} คน)", pct, palette[i % len(palette)]))
+
+    _build_donut_html(
+        title="📌 สัดส่วนผู้สมัครตามตำแหน่ง",
+        center_value=f"{total_count:,}",
+        center_label="ผู้สมัครรวม",
+        items=items,
+    )
+
+
+def _render_score_donut(scored_items: list):
+    """แสดงสรุปคะแนนผู้สมัครเป็น Donut Chart สไตล์เดียวกับด้านบน"""
+    if not scored_items:
+        return
+
+    total_count = len(scored_items)
+    avg_score = round(sum(item[1] for item in scored_items) / total_count)
+
+    # จัดกลุ่มระดับคะแนนของผู้สมัครทั้งหมด
+    tiers = [
+        ("Strong Fit (80–100)", "#0d9488", sum(1 for item in scored_items if item[1] >= 80)),
+        ("Good Fit (60–79)", "#2563eb", sum(1 for item in scored_items if 60 <= item[1] < 80)),
+        ("Moderate (40–59)", "#d97706", sum(1 for item in scored_items if 40 <= item[1] < 60)),
+        ("Needs Info (<40)", "#94a3b8", sum(1 for item in scored_items if item[1] < 40)),
+    ]
+
+    items = []
+    for label, color, cnt in tiers:
+        if cnt > 0:
+            pct = round((cnt / total_count) * 100)
+            items.append((label, f"({cnt} คน)", pct, color))
+
+    _build_donut_html(
+        title="⭐ สัดส่วนระดับคะแนนผู้สมัคร",
+        center_value=f"{avg_score}",
+        center_label="คะแนนเฉลี่ย",
+        items=items,
+    )
 
 
 def _init_session_state():
@@ -510,6 +561,7 @@ def _render_hr_dashboard():
 
         st.write("")
         _render_donut_overview(candidates)
+        _render_score_donut(scored_items)
 
         st.markdown("<div style='font-weight:700; font-size:0.95rem; margin-bottom:0.3rem;'>📋 สรุปอันดับและคะแนนผู้สมัคร</div>", unsafe_allow_html=True)
         ranked = sorted(scored_items, key=lambda x: x[1], reverse=True)
@@ -547,7 +599,6 @@ def _render_hr_dashboard():
             st.session_state["hr_search_query"] = ""
             st.rerun()
 
-    # Quick tags
     q_tags = ["Data", "Python", "Marketing", "SQL", "รีเซ็ต"]
     t_cols = st.columns(len(q_tags) + 4)
     for i, t in enumerate(q_tags):
