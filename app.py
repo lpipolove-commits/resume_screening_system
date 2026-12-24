@@ -9,7 +9,12 @@ try:
 except ImportError:
     PdfReader = None
 
-from agent import ask_career_agent, ask_hr_agent, evaluate_candidate_against_jd
+from agent import (
+    ask_career_agent,
+    ask_hr_agent,
+    check_resume_authenticity,
+    evaluate_candidate_against_jd,
+)
 import storage as storage_mod
 from storage import (
     clear_all_candidates,
@@ -27,81 +32,96 @@ st.set_page_config(
 
 CUSTOM_CSS = """
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap');
 
     html, body, .stApp, [class*="css"], [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
-        font-family: 'Noto Sans Thai', 'Sarabun', sans-serif !important;
-        font-size: 14.5px;
+        font-family: 'IBM Plex Sans Thai', sans-serif !important;
+        font-size: 15.5px !important;
+        color: #1e293b;
+        background-color: #f8fafc;
     }
 
     [data-testid="stChatMessage"], [data-testid="stChatMessage"] p, [data-testid="stMarkdownContainer"] p {
-        font-family: 'Sarabun', 'Noto Sans Thai', sans-serif !important;
-        font-size: 0.98rem !important;
-        line-height: 1.65 !important;
+        font-family: 'IBM Plex Sans Thai', sans-serif !important;
+        font-size: 1rem !important;
+        line-height: 1.75 !important;
+    }
+
+    h1, h2, h3, h4 {
+        font-family: 'IBM Plex Sans Thai', sans-serif !important;
+        font-weight: 700 !important;
+        color: #0f172a !important;
+        letter-spacing: -0.01em;
     }
 
     .hero-card {
-        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%);
+        background: linear-gradient(135deg, #0f172a 0%, #1e40af 100%);
         color: #ffffff;
-        padding: 1.5rem 1.8rem;
+        padding: 1.8rem 2rem;
+        border-radius: 18px;
+        margin-bottom: 1.4rem;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+    }
+    .hero-title { font-size: 1.85rem; font-weight: 700; margin: 0 0 0.4rem 0; }
+    .hero-subtitle { font-size: 1rem; color: #e2e8f0; margin: 0; line-height: 1.65; }
+
+    .hr-banner {
+        background: linear-gradient(120deg, #1e293b 0%, #1d4ed8 100%);
+        color: #ffffff;
+        padding: 1.3rem 1.6rem;
         border-radius: 16px;
         margin-bottom: 1.2rem;
     }
-    .hero-title { font-size: 1.7rem; font-weight: 800; margin: 0 0 0.3rem 0; }
-    .hero-subtitle { font-size: 0.92rem; color: #dbeafe; margin: 0; line-height: 1.5; }
-
-    .hr-banner {
-        background: linear-gradient(120deg, #1e1b4b 0%, #1d4ed8 60%, #0284c7 100%);
-        color: #ffffff;
-        padding: 1.1rem 1.4rem;
-        border-radius: 14px;
-        margin-bottom: 1rem;
-    }
-    .hr-banner-title { font-size: 1.35rem; font-weight: 700; margin: 0 0 0.15rem 0; }
-    .hr-banner-sub { font-size: 0.88rem; color: #e0f2fe; margin: 0; }
+    .hr-banner-title { font-size: 1.45rem; font-weight: 700; margin: 0 0 0.25rem 0; }
+    .hr-banner-sub { font-size: 0.95rem; color: #dbeafe; margin: 0; }
 
     .kpi-card {
         background: #ffffff;
         border: 1px solid #e2e8f0;
-        border-top: 3.5px solid #2563eb;
-        border-radius: 12px;
-        padding: 0.75rem 0.95rem;
+        border-top: 4px solid #2563eb;
+        border-radius: 14px;
+        padding: 1rem 1.15rem;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
     }
     .kpi-card.indigo { border-top-color: #4f46e5; }
     .kpi-card.teal { border-top-color: #0d9488; }
     .kpi-card.amber { border-top-color: #d97706; }
-    .kpi-label { font-size: 0.78rem; color: #64748b; font-weight: 600; margin-bottom: 0.15rem; }
-    .kpi-value { font-size: 1.45rem; font-weight: 800; color: #0f172a; line-height: 1.15; }
-    .kpi-hint { font-size: 0.74rem; color: #475569; margin-top: 0.15rem; }
+    .kpi-label { font-size: 0.85rem; color: #64748b; font-weight: 600; margin-bottom: 0.2rem; }
+    .kpi-value { font-size: 1.75rem; font-weight: 700; color: #0f172a; line-height: 1.2; }
+    .kpi-hint { font-size: 0.8rem; color: #475569; margin-top: 0.2rem; }
 
-    .donut-panel {
+    .donut-panel, .compare-card {
         background: #ffffff;
         border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        padding: 1rem 1.2rem;
+        border-radius: 16px;
+        padding: 1.2rem 1.35rem;
         margin-bottom: 1rem;
-    }
-    .compare-card {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        padding: 1rem 1.1rem;
-        height: 100%;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
     }
     .legend-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 0.35rem 0;
-        border-bottom: 1px dashed #f1f5f9;
-        font-size: 0.88rem;
+        padding: 0.4rem 0;
+        border-bottom: 1px dashed #e2e8f0;
+        font-size: 0.92rem;
     }
-    .legend-left { display: flex; align-items: center; gap: 0.5rem; color: #334155; }
-    .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .legend-left { display: flex; align-items: center; gap: 0.55rem; color: #334155; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .legend-pct { font-weight: 700; color: #0f172a; }
 
-    div[data-testid="stExpander"] { border-radius: 12px; margin-bottom: 0.45rem; }
-    .stButton > button, .stDownloadButton > button { border-radius: 8px; font-weight: 600; }
+    div[data-testid="stExpander"] {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        margin-bottom: 0.6rem;
+    }
+
+    .stButton > button, .stDownloadButton > button {
+        border-radius: 10px;
+        font-weight: 600;
+        padding: 0.45rem 1rem;
+    }
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
@@ -117,7 +137,7 @@ def _get_config(key: str, default: str = "") -> str:
     return str(val if val is not None else default).strip()
 
 
-APP_MODE = _get_config("APP_MODE", "demo").lower()  # 'demo' หรือ 'production'
+APP_MODE = _get_config("APP_MODE", "demo").lower()
 IS_DEMO_MODE = APP_MODE != "production"
 
 USERS = {
@@ -264,7 +284,7 @@ def _build_donut_html(title: str, center_value: str, center_label: str, items: l
     st.markdown('<div class="donut-panel">', unsafe_allow_html=True)
     c_left, c_right = st.columns([1.25, 1], vertical_alignment="center")
     with c_left:
-        st.markdown(f"<div style='font-weight:700; font-size:0.98rem; margin-bottom:0.4rem;'>{title}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='font-weight:700; font-size:1.05rem; margin-bottom:0.5rem;'>{title}</div>", unsafe_allow_html=True)
         for label, sub_text, pct, color in items:
             st.markdown(
                 f"""
@@ -272,7 +292,7 @@ def _build_donut_html(title: str, center_value: str, center_label: str, items: l
                     <div class="legend-left">
                         <span class="legend-dot" style="background:{color};"></span>
                         <span style="font-weight:600;">{label}</span>
-                        <span style="color:#64748b; font-size:0.8rem;">{sub_text}</span>
+                        <span style="color:#64748b; font-size:0.84rem;">{sub_text}</span>
                     </div>
                     <span class="legend-pct">{pct}%</span>
                 </div>
@@ -285,8 +305,8 @@ def _build_donut_html(title: str, center_value: str, center_label: str, items: l
             <div style="display:flex; justify-content:center; align-items:center;">
                 <div style="width:170px; height:170px; border-radius:50%; background:conic-gradient({conic_css}); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08);">
                     <div style="width:110px; height:110px; border-radius:50%; background:#ffffff; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-                        <div style="font-size:1.55rem; font-weight:800; color:#0f172a; line-height:1;">{center_value}</div>
-                        <div style="font-size:0.75rem; font-weight:600; color:#64748b; margin-top:0.2rem;">{center_label}</div>
+                        <div style="font-size:1.6rem; font-weight:700; color:#0f172a; line-height:1;">{center_value}</div>
+                        <div style="font-size:0.8rem; font-weight:600; color:#64748b; margin-top:0.2rem;">{center_label}</div>
                     </div>
                 </div>
             </div>
@@ -343,6 +363,8 @@ def _init_session_state():
         st.session_state["hr_jd_text"] = ""
     if "pending_hr_prompt" not in st.session_state:
         st.session_state["pending_hr_prompt"] = ""
+    if "auth_check_results" not in st.session_state:
+        st.session_state["auth_check_results"] = {}
 
 
 def _login_as(role: str):
@@ -389,9 +411,11 @@ def _render_login_sidebar():
             st.caption("⚡ ล็อกอินด่วน (Demo Mode)")
             c1, c2 = st.columns(2)
             with c1:
-                if st.button("ผู้สมัคร", use_container_width=True, key="login_cand"): _login_as("candidate")
+                if st.button("ผู้สมัคร", use_container_width=True, key="login_cand"):
+                    _login_as("candidate")
             with c2:
-                if st.button("HR", use_container_width=True, key="login_hr"): _login_as("hr")
+                if st.button("HR", use_container_width=True, key="login_hr"):
+                    _login_as("hr")
 
 
 def _render_landing_screen():
@@ -399,7 +423,7 @@ def _render_landing_screen():
         """
         <div class="hero-card">
             <div class="hero-title">💼 AI Resume Screening & Career Coaching</div>
-            <p class="hero-subtitle">ระบบจัดการและคัดกรองเรซูเม่ด้วย AI อัจฉริยะ เทียบคะแนนกับ Job Description ได้จริง พร้อมโค้ชแนะแนวอาชีพและแดชบอร์ด HR</p>
+            <p class="hero-subtitle">ระบบคัดกรองเรซูเม่ ตรวจสอบความน่าเชื่อถือของข้อมูล และแนะแนวอาชีพด้วย AI อัจฉริยะ ใช้งานง่าย อ่านสบายตา</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -407,9 +431,11 @@ def _render_landing_screen():
     if IS_DEMO_MODE:
         b1, b2, _ = st.columns([1.2, 1.2, 3.6])
         with b1:
-            if st.button("🧑‍💼 ใช้งานฝั่งผู้สมัคร", type="primary", use_container_width=True): _login_as("candidate")
+            if st.button("🧑‍💼 ใช้งานฝั่งผู้สมัคร", type="primary", use_container_width=True):
+                _login_as("candidate")
         with b2:
-            if st.button("📊 ใช้งานฝั่ง HR", use_container_width=True): _login_as("hr")
+            if st.button("📊 ใช้งานฝั่ง HR", use_container_width=True):
+                _login_as("hr")
     else:
         st.info("กรุณาเข้าสู่ระบบผ่านแถบด้านซ้ายเพื่อเริ่มใช้งาน")
 
@@ -421,12 +447,18 @@ def _render_candidate_portal():
 
     if current_cand:
         m1, m2 = st.columns(2)
-        with m1: st.metric("ผู้สมัครปัจจุบัน", current_cand.get("name", "-"))
-        with m2: st.metric("ตำแหน่งที่สนใจ", current_cand.get("target_role", "-"))
+        with m1:
+            st.metric("ผู้สมัครปัจจุบัน", current_cand.get("name", "-"))
+        with m2:
+            st.metric("ตำแหน่งที่สนใจ", current_cand.get("target_role", "-"))
 
     nonce = st.session_state["form_nonce"]
     k_name, k_contact, k_role, k_resp, k_resume = (
-        f"cand_name_{nonce}", f"cand_contact_{nonce}", f"cand_role_{nonce}", f"cand_resp_{nonce}", f"cand_resume_{nonce}"
+        f"cand_name_{nonce}",
+        f"cand_contact_{nonce}",
+        f"cand_role_{nonce}",
+        f"cand_resp_{nonce}",
+        f"cand_resume_{nonce}",
     )
 
     if st.session_state["form_initialized_nonce"] != nonce:
@@ -462,11 +494,17 @@ def _render_candidate_portal():
                 contact = st.text_input("ข้อมูลติดต่อ", key=k_contact)
             with c2:
                 target_role = st.text_input("ตำแหน่งที่สนใจ", key=k_role)
-                responsibilities = st.text_area("ประสบการณ์สำคัญ", height=85, key=k_resp)
-            resume_text = st.text_area("เนื้อหาเรซูเม่", height=140, key=k_resume)
+                responsibilities = st.text_area("ประสบการณ์สำคัญ", height=90, key=k_resp)
+            resume_text = st.text_area("เนื้อหาเรซูเม่", height=150, key=k_resume)
 
             if st.form_submit_button("💾 บันทึกโปรไฟล์", type="primary"):
-                saved = save_candidate(name.strip(), contact.strip(), target_role.strip(), responsibilities.strip(), resume_text.strip())
+                saved = save_candidate(
+                    name.strip(),
+                    contact.strip(),
+                    target_role.strip(),
+                    responsibilities.strip(),
+                    resume_text.strip(),
+                )
                 st.session_state["current_candidate"] = saved
                 st.session_state["last_uploaded_pdf_name"] = ""
                 st.session_state["form_nonce"] = nonce + 1
@@ -488,10 +526,14 @@ def _render_candidate_portal():
     user_msg = st.chat_input("ถาม AI Coach (เช่น ควรปรับแก้เรซูเม่ตรงไหน หรือเตรียมสัมภาษณ์อย่างไร)...")
     if user_msg:
         _append_chat("candidate", "user", user_msg, cand_id)
-        with st.chat_message("user"): st.markdown(user_msg)
+        with st.chat_message("user"):
+            st.markdown(user_msg)
         with st.chat_message("assistant"):
             with st.spinner("AI กำลังคิดคำแนะนำ..."):
-                reply = ask_career_agent(current_cand or {"name": "-", "target_role": "-", "responsibilities": "-", "resume_text": ""}, user_msg)
+                reply = ask_career_agent(
+                    current_cand or {"name": "-", "target_role": "-", "responsibilities": "-", "resume_text": ""},
+                    user_msg,
+                )
             st.markdown(reply)
         _append_chat("candidate", "assistant", reply, cand_id)
 
@@ -537,8 +579,8 @@ def _render_hr_dashboard():
     st.markdown(
         """
         <div class="hr-banner">
-            <div class="hr-banner-title">📊 HR Dashboard & JD Fit Scoring</div>
-            <p class="hr-banner-sub">เทียบคะแนนผู้สมัครกับ Job Description เปรียบเทียบรายบุคคล และส่งออกรายงาน CSV/PDF</p>
+            <div class="hr-banner-title">📊 HR Dashboard & Authenticity Check</div>
+            <p class="hr-banner-sub">คัดกรองคะแนนเทียบ Job Description ตรวจสอบความน่าเชื่อถือของเรซูเม่ และเปรียบเทียบผู้สมัครได้ในที่เดียว</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -556,155 +598,211 @@ def _render_hr_dashboard():
         st.session_state["hr_jd_text"] = jd_input
 
     jd_text = st.session_state["hr_jd_text"].strip()
+    eval_records = [
+        (c, evaluate_candidate_against_jd(c, jd_text), idx)
+        for idx, c in enumerate(candidates)
+    ]
 
-    if candidates:
-        eval_records = [
-            (c, evaluate_candidate_against_jd(c, jd_text), idx)
-            for idx, c in enumerate(candidates)
-        ]
+    tab_overview, tab_verify, tab_ai = st.tabs([
+        "📊 ภาพรวมและอันดับ",
+        "🔍 ตรวจสอบความน่าเชื่อถือ & เทียบคน",
+        "🤖 ผู้ช่วย HR (AI)",
+    ])
 
-        total_cand = len(candidates)
-        roles = [c.get("target_role", "").strip() for c in candidates if c.get("target_role", "").strip()]
-        avg_score = int(sum(ev["score"] for _, ev, _ in eval_records) / total_cand)
-        top_score = max(ev["score"] for _, ev, _ in eval_records)
+    # ---------- TAB 1: ภาพรวมและอันดับ ----------
+    with tab_overview:
+        if not candidates:
+            st.info("ยังไม่มีข้อมูลผู้สมัครในระบบ กรุณาให้ผู้สมัครอัปโหลดหรือกรอกเรซูเม่ก่อนนะครับ")
+        else:
+            total_cand = len(candidates)
+            roles = [c.get("target_role", "").strip() for c in candidates if c.get("target_role", "").strip()]
+            avg_score = int(sum(ev["score"] for _, ev, _ in eval_records) / total_cand)
+            top_score = max(ev["score"] for _, ev, _ in eval_records)
 
-        k1, k2, k3, k4 = st.columns(4)
-        with k1: st.markdown(f'<div class="kpi-card"><div class="kpi-label">👥 ผู้สมัครทั้งหมด</div><div class="kpi-value">{total_cand}</div><div class="kpi-hint">ในระบบ</div></div>', unsafe_allow_html=True)
-        with k2: st.markdown(f'<div class="kpi-card indigo"><div class="kpi-label">🎯 ตำแหน่งงาน</div><div class="kpi-value">{len(set(roles))}</div><div class="kpi-hint">สายงานที่สนใจ</div></div>', unsafe_allow_html=True)
-        with k3: st.markdown(f'<div class="kpi-card teal"><div class="kpi-label">📊 คะแนนเฉลี่ย</div><div class="kpi-value">{avg_score}</div><div class="kpi-hint">จาก 100 คะแนน</div></div>', unsafe_allow_html=True)
-        with k4: st.markdown(f'<div class="kpi-card amber"><div class="kpi-label">🏆 คะแนนสูงสุด</div><div class="kpi-value">{top_score}</div><div class="kpi-hint">อันดับ 1</div></div>', unsafe_allow_html=True)
+            k1, k2, k3, k4 = st.columns(4)
+            with k1:
+                st.markdown(f'<div class="kpi-card"><div class="kpi-label">👥 ผู้สมัครทั้งหมด</div><div class="kpi-value">{total_cand}</div><div class="kpi-hint">ในระบบ</div></div>', unsafe_allow_html=True)
+            with k2:
+                st.markdown(f'<div class="kpi-card indigo"><div class="kpi-label">🎯 ตำแหน่งงาน</div><div class="kpi-value">{len(set(roles))}</div><div class="kpi-hint">สายงานที่สนใจ</div></div>', unsafe_allow_html=True)
+            with k3:
+                st.markdown(f'<div class="kpi-card teal"><div class="kpi-label">📊 คะแนนเฉลี่ย</div><div class="kpi-value">{avg_score}</div><div class="kpi-hint">จาก 100 คะแนน</div></div>', unsafe_allow_html=True)
+            with k4:
+                st.markdown(f'<div class="kpi-card amber"><div class="kpi-label">🏆 คะแนนสูงสุด</div><div class="kpi-value">{top_score}</div><div class="kpi-hint">อันดับ 1</div></div>', unsafe_allow_html=True)
 
-        st.write("")
-        _render_donut_overview(candidates)
-        _render_score_donut(eval_records)
+            st.write("")
+            d1, d2 = st.columns(2)
+            with d1:
+                _render_donut_overview(candidates)
+            with d2:
+                _render_score_donut(eval_records)
 
-        ranked = sorted(eval_records, key=lambda x: x[1]["score"], reverse=True)
-        summary_df = pd.DataFrame([
-            {
-                "อันดับ": rank,
-                "ชื่อ-นามสกุล": c.get("name", "-"),
-                "ตำแหน่ง": c.get("target_role", "-"),
-                "รวม": ev["score"],
-                "Skills": ev["skills_score"],
-                "Exp": ev["exp_score"],
-                "Complete": ev["completeness_score"],
-                "ระดับ": ev["level"],
-                "ติดต่อ": c.get("contact", "-"),
-                "คีย์เวิร์ดที่ตรง": ", ".join(ev["matched_keywords"]),
-                "เหตุผล": ev["reason"],
-            }
-            for rank, (c, ev, _) in enumerate(ranked, 1)
-        ])
+            ranked = sorted(eval_records, key=lambda x: x[1]["score"], reverse=True)
+            summary_df = pd.DataFrame([
+                {
+                    "อันดับ": rank,
+                    "ชื่อ-นามสกุล": c.get("name", "-"),
+                    "ตำแหน่ง": c.get("target_role", "-"),
+                    "รวม": ev["score"],
+                    "Skills": ev["skills_score"],
+                    "Exp": ev["exp_score"],
+                    "Complete": ev["completeness_score"],
+                    "ระดับ": ev["level"],
+                    "ติดต่อ": c.get("contact", "-"),
+                    "คีย์เวิร์ดที่ตรง": ", ".join(ev["matched_keywords"]),
+                    "เหตุผล": ev["reason"],
+                }
+                for rank, (c, ev, _) in enumerate(ranked, 1)
+            ])
 
-        t_head, t_export = st.columns([4, 1.3], vertical_alignment="center")
-        with t_head:
-            st.markdown("<div style='font-weight:700; font-size:0.95rem;'>📋 สรุปอันดับและคะแนนผู้สมัคร</div>", unsafe_allow_html=True)
-        with t_export:
-            csv_bytes = summary_df.to_csv(index=False).encode("utf-8-sig")
-            st.download_button(
-                "📥 ส่งออกตาราง (CSV)",
-                data=csv_bytes,
-                file_name="hr_candidate_ranking.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
+            t_head, t_export = st.columns([4, 1.3], vertical_alignment="center")
+            with t_head:
+                st.markdown("<div style='font-weight:700; font-size:1.05rem;'>📋 สรุปอันดับและคะแนนผู้สมัคร</div>", unsafe_allow_html=True)
+            with t_export:
+                csv_bytes = summary_df.to_csv(index=False).encode("utf-8-sig")
+                st.download_button(
+                    "📥 ส่งออกตาราง (CSV)",
+                    data=csv_bytes,
+                    file_name="hr_candidate_ranking.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+            st.dataframe(summary_df, hide_index=True, use_container_width=True)
 
-        st.dataframe(summary_df, hide_index=True, use_container_width=True)
-        st.write("")
-        _render_side_by_side_comparison(eval_records)
+    # ---------- TAB 2: ตรวจสอบความน่าเชื่อถือ & เทียบคน ----------
+    with tab_verify:
+        if not candidates:
+            st.info("ยังไม่มีข้อมูลผู้สมัครในระบบ")
+        else:
+            _render_side_by_side_comparison(eval_records)
+            st.divider()
 
-    st.write("")
-    c_s, c_b = st.columns([4, 1])
-    with c_s:
-        sq = st.text_input("ค้นหา", value=st.session_state["hr_search_query"], placeholder="ค้นหาตามชื่อ, ตำแหน่ง หรือทักษะ...", label_visibility="collapsed")
-        st.session_state["hr_search_query"] = sq
-    with c_b:
-        if st.button("🧹 ล้างทั้งหมด", use_container_width=True, key="hr_clear_btn"):
-            clear_all_candidates()
-            st.session_state.pop("current_candidate", None)
-            st.session_state["hr_search_query"] = ""
-            st.rerun()
-
-    q_tags = ["Data", "Python", "Marketing", "SQL", "รีเซ็ต"]
-    t_cols = st.columns(len(q_tags) + 4)
-    for i, t in enumerate(q_tags):
-        with t_cols[i]:
-            if t == "รีเซ็ต":
-                if st.button("รีเซ็ต", key="tag_reset"):
+            c_s, c_b = st.columns([4, 1])
+            with c_s:
+                sq = st.text_input(
+                    "ค้นหา",
+                    value=st.session_state["hr_search_query"],
+                    placeholder="ค้นหาตามชื่อ, ตำแหน่ง หรือทักษะ...",
+                    label_visibility="collapsed",
+                )
+                st.session_state["hr_search_query"] = sq
+            with c_b:
+                if st.button("🧹 ล้างทั้งหมด", use_container_width=True, key="hr_clear_btn"):
+                    clear_all_candidates()
+                    st.session_state.pop("current_candidate", None)
                     st.session_state["hr_search_query"] = ""
+                    st.session_state["auth_check_results"] = {}
                     st.rerun()
-            elif st.button(t, key=f"tag_{t}"):
-                st.session_state["hr_search_query"] = t
+
+            q_tags = ["Data", "Python", "Marketing", "SQL", "รีเซ็ต"]
+            t_cols = st.columns(len(q_tags) + 4)
+            for i, t in enumerate(q_tags):
+                with t_cols[i]:
+                    if t == "รีเซ็ต":
+                        if st.button("รีเซ็ต", key="tag_reset"):
+                            st.session_state["hr_search_query"] = ""
+                            st.rerun()
+                    elif st.button(t, key=f"tag_{t}"):
+                        st.session_state["hr_search_query"] = t
+                        st.rerun()
+
+            active_q = st.session_state["hr_search_query"].strip().lower()
+            filtered = []
+            for c, ev, orig_idx in eval_records:
+                content = f"{c.get('name', '')} {c.get('target_role', '')} {c.get('contact', '')} {c.get('responsibilities', '')} {c.get('resume_text', '')}".lower()
+                if not active_q or active_q in content:
+                    filtered.append((c, ev, orig_idx))
+
+            filtered.sort(key=lambda x: x[1]["score"], reverse=True)
+            st.caption(f"แสดง {len(filtered)} จาก {len(candidates)} รายการ (เรียงตาม Fit Score)")
+
+            for pos, (cand, ev, orig_idx) in enumerate(filtered, 1):
+                cand_id = str(cand.get("id", orig_idx))
+                with st.expander(f"#{pos} {cand.get('name', '-')} — 🎯 {cand.get('target_role', '-')} | ⭐ {ev['score']}/100 ({ev['level']})"):
+                    b1, b2, b3 = st.columns(3)
+                    with b1:
+                        st.metric("Skills Fit", f"{ev['skills_score']}/100")
+                    with b2:
+                        st.metric("Experience", f"{ev['exp_score']}/100")
+                    with b3:
+                        st.metric("Completeness", f"{ev['completeness_score']}/100")
+                    st.progress(ev["score"] / 100)
+                    st.caption(
+                        f"เหตุผล: {ev['reason']}"
+                        + (f" | คีย์เวิร์ดที่ตรง: {', '.join(ev['matched_keywords'])}" if ev["matched_keywords"] else "")
+                    )
+                    st.write(f"**ติดต่อ:** {cand.get('contact', '-')} | **ประสบการณ์:** {cand.get('responsibilities', '-')}")
+                    st.text_area("Resume", cand.get("resume_text", ""), height=100, disabled=True, key=f"txt_{cand_id}")
+
+                    # ปุ่มตรวจสอบความน่าเชื่อถือ
+                    c_auth, c_dl, c_del = st.columns([2.2, 1.8, 1])
+                    with c_auth:
+                        if st.button("🛡️ ตรวจความน่าเชื่อถือ / ซ้ำซ้อน", key=f"auth_{cand_id}", use_container_width=True):
+                            with st.spinner("กำลังตรวจความซ้ำซ้อนและวิเคราะห์ความสมเหตุสมผล..."):
+                                res = check_resume_authenticity(cand, candidates)
+                                st.session_state["auth_check_results"][cand_id] = res
+                    with c_dl:
+                        st.download_button(
+                            "📄 ดาวน์โหลด PDF",
+                            data=_build_candidate_pdf(cand, ev),
+                            file_name=f"resume_{cand.get('name', 'cand')}.pdf",
+                            mime="application/pdf",
+                            key=f"dl_{cand_id}",
+                            use_container_width=True,
+                        )
+                    with c_del:
+                        if st.button("🗑️ ลบ", key=f"del_{cand_id}", use_container_width=True):
+                            delete_candidate(cand_id)
+                            st.session_state["auth_check_results"].pop(cand_id, None)
+                            st.rerun()
+
+                    # แสดงผลการตรวจความน่าเชื่อถือ (ถ้ามี)
+                    auth_res = st.session_state["auth_check_results"].get(cand_id)
+                    if auth_res:
+                        sim_pct = auth_res["similarity_pct"]
+                        sim_to = auth_res["similar_to"]
+                        status = auth_res["dup_status"]
+                        if sim_pct >= 70:
+                            st.error(f"⚠️ **{status}** — ความคล้ายคลึงสูงสุด {sim_pct}% (คล้ายกับ: {sim_to})")
+                        elif sim_pct >= 45:
+                            st.warning(f"🟡 **{status}** — ความคล้ายคลึงสูงสุด {sim_pct}% (คล้ายกับ: {sim_to})")
+                        else:
+                            st.success(f"✅ **{status}** — ความคล้ายคลึงสูงสุด {sim_pct}%")
+                        st.markdown(f"**ผลการวิเคราะห์ความน่าเชื่อถือจาก AI:**\n\n{auth_res['ai_analysis']}")
+
+    # ---------- TAB 3: ผู้ช่วย HR (AI) ----------
+    with tab_ai:
+        st.markdown("#### 🤖 AI HR Talent Assistant & Authenticity Advisor")
+
+        qa1, qa2, qa3, qa4 = st.columns(4)
+        with qa1:
+            if st.button("🏆 เทียบ Top 3", use_container_width=True):
+                st.session_state["pending_hr_prompt"] = "เปรียบเทียบผู้สมัคร Top 3 ตามเกณฑ์ JD พร้อมจุดแข็งและจุดอ่อน"
+        with qa2:
+            if st.button("🛡️ หาจุดน่าสงสัย", use_container_width=True):
+                st.session_state["pending_hr_prompt"] = "ช่วยตรวจสอบว่าผู้สมัครคนไหนมีข้อมูลที่น่าสงสัย ไม่สมเหตุสมผล หรือเขียนแบบลอยๆ เหมือนคัดลอกเทมเพลตมา"
+        with qa3:
+            if st.button("🎤 ร่างคำถามจับโป๊ะ", use_container_width=True):
+                st.session_state["pending_hr_prompt"] = "ร่างคำถามสัมภาษณ์เชิงลึก 2 ข้อต่อคน เพื่อยืนยันว่าผู้สมัครมีประสบการณ์และทักษะตามที่เขียนไว้จริง"
+        with qa4:
+            if st.button("🗑️ ล้างแชท HR", use_container_width=True):
+                _clear_chat("hr", "global")
                 st.rerun()
 
-    active_q = st.session_state["hr_search_query"].strip().lower()
-    filtered = []
-    for idx, c in enumerate(candidates):
-        content = f"{c.get('name', '')} {c.get('target_role', '')} {c.get('contact', '')} {c.get('responsibilities', '')} {c.get('resume_text', '')}".lower()
-        if not active_q or active_q in content:
-            filtered.append((c, evaluate_candidate_against_jd(c, jd_text), idx))
+        hr_history = _get_chat("hr", "global")
+        for msg in hr_history:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
 
-    filtered.sort(key=lambda x: x[1]["score"], reverse=True)
-    st.caption(f"แสดง {len(filtered)} จาก {len(candidates)} รายการ (เรียงตาม Fit Score)")
-
-    for pos, (cand, ev, orig_idx) in enumerate(filtered, 1):
-        cand_id = str(cand.get("id", orig_idx))
-        with st.expander(f"#{pos} {cand.get('name', '-')} — 🎯 {cand.get('target_role', '-')} | ⭐ {ev['score']}/100 ({ev['level']})"):
-            b1, b2, b3 = st.columns(3)
-            with b1: st.metric("Skills Fit", f"{ev['skills_score']}/100")
-            with b2: st.metric("Experience", f"{ev['exp_score']}/100")
-            with b3: st.metric("Completeness", f"{ev['completeness_score']}/100")
-            st.progress(ev["score"] / 100)
-            st.caption(f"เหตุผล: {ev['reason']}" + (f" | คีย์เวิร์ดที่ตรง: {', '.join(ev['matched_keywords'])}" if ev["matched_keywords"] else ""))
-            st.write(f"**ติดต่อ:** {cand.get('contact', '-')} | **ประสบการณ์:** {cand.get('responsibilities', '-')}")
-            st.text_area("Resume", cand.get("resume_text", ""), height=95, disabled=True, key=f"txt_{cand_id}")
-
-            cdl, cdel = st.columns([3, 1])
-            with cdl:
-                st.download_button(
-                    "📄 ดาวน์โหลด PDF",
-                    data=_build_candidate_pdf(cand, ev),
-                    file_name=f"resume_{cand.get('name', 'cand')}.pdf",
-                    mime="application/pdf",
-                    key=f"dl_{cand_id}",
-                )
-            with cdel:
-                if st.button("🗑️ ลบคนนี้", key=f"del_{cand_id}", use_container_width=True):
-                    delete_candidate(cand_id)
-                    st.rerun()
-
-    st.divider()
-    st.markdown("#### 🤖 AI HR Talent Assistant")
-
-    qa1, qa2, qa3, qa4 = st.columns(4)
-    with qa1:
-        if st.button("🏆 เทียบ Top 3", use_container_width=True):
-            st.session_state["pending_hr_prompt"] = "เปรียบเทียบผู้สมัคร Top 3 ตามเกณฑ์ JD พร้อมจุดแข็งและจุดอ่อน"
-    with qa2:
-        if st.button("⚠️ จุดเสี่ยงสัมภาษณ์", use_container_width=True):
-            st.session_state["pending_hr_prompt"] = "สรุปจุดเสี่ยงหรือข้อมูลที่ขาดของผู้สมัครแต่ละคนก่อนเรียกสัมภาษณ์"
-    with qa3:
-        if st.button("🎤 ร่างคำถามสัมภาษณ์", use_container_width=True):
-            st.session_state["pending_hr_prompt"] = "ร่างคำถามสัมภาษณ์เฉพาะรายบุคคล 2 ข้อต่อคน"
-    with qa4:
-        if st.button("🗑️ ล้างแชท HR", use_container_width=True):
-            _clear_chat("hr", "global")
-            st.rerun()
-
-    hr_history = _get_chat("hr", "global")
-    for msg in hr_history:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-
-    hr_in = st.chat_input("สั่งงาน HR Agent...") or st.session_state.pop("pending_hr_prompt", "")
-    if hr_in:
-        _append_chat("hr", "user", hr_in, "global")
-        with st.chat_message("user"): st.markdown(hr_in)
-        with st.chat_message("assistant"):
-            with st.spinner("AI กำลังวิเคราะห์..."):
-                ans = ask_hr_agent(candidates, hr_in, job_description=jd_text)
-            st.markdown(ans)
-        _append_chat("hr", "assistant", ans, "global")
+        hr_in = st.chat_input("สั่งงาน HR Agent...") or st.session_state.pop("pending_hr_prompt", "")
+        if hr_in:
+            _append_chat("hr", "user", hr_in, "global")
+            with st.chat_message("user"):
+                st.markdown(hr_in)
+            with st.chat_message("assistant"):
+                with st.spinner("AI กำลังวิเคราะห์..."):
+                    ans = ask_hr_agent(candidates, hr_in, job_description=jd_text)
+                st.markdown(ans)
+            _append_chat("hr", "assistant", ans, "global")
 
 
 def main():
