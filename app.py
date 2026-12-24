@@ -81,6 +81,13 @@ CUSTOM_CSS = """
         padding: 1rem 1.2rem;
         margin-bottom: 1rem;
     }
+    .compare-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 1rem 1.1rem;
+        height: 100%;
+    }
     .legend-row {
         display: flex;
         justify-content: space-between;
@@ -99,14 +106,28 @@ CUSTOM_CSS = """
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
-DEMO_USERS = {
-    "candidate@demo.com": {
-        "password": os.environ.get("CANDIDATE_PASSWORD", "1234"),
+
+def _get_config(key: str, default: str = "") -> str:
+    val = os.environ.get(key)
+    if not val:
+        try:
+            val = st.secrets.get(key)
+        except Exception:
+            val = None
+    return str(val if val is not None else default).strip()
+
+
+APP_MODE = _get_config("APP_MODE", "demo").lower()  # 'demo' หรือ 'production'
+IS_DEMO_MODE = APP_MODE != "production"
+
+USERS = {
+    _get_config("CANDIDATE_EMAIL", "candidate@demo.com").lower(): {
+        "password": _get_config("CANDIDATE_PASSWORD", "1234" if IS_DEMO_MODE else ""),
         "role": "candidate",
         "display_name": "บัญชีผู้หางาน (Candidate)",
     },
-    "hr@demo.com": {
-        "password": os.environ.get("HR_PASSWORD", "admin123"),
+    _get_config("HR_EMAIL", "hr@demo.com").lower(): {
+        "password": _get_config("HR_PASSWORD", "admin123" if IS_DEMO_MODE else ""),
         "role": "hr",
         "display_name": "บัญชีฝ่ายบุคคล (HR)",
     },
@@ -325,13 +346,16 @@ def _init_session_state():
 
 
 def _login_as(role: str):
-    user_info = DEMO_USERS["candidate@demo.com"] if role == "candidate" else DEMO_USERS["hr@demo.com"]
-    st.session_state["auth_user"] = {
-        "email": "candidate@demo.com" if role == "candidate" else "hr@demo.com",
-        "role": user_info["role"],
-        "display_name": user_info["display_name"],
-    }
-    st.rerun()
+    if not IS_DEMO_MODE:
+        return
+    for email, rec in USERS.items():
+        if rec["role"] == role:
+            st.session_state["auth_user"] = {
+                "email": email,
+                "role": rec["role"],
+                "display_name": rec["display_name"],
+            }
+            st.rerun()
 
 
 def _render_login_sidebar():
@@ -346,11 +370,11 @@ def _render_login_sidebar():
                 st.rerun()
             return
 
-        email = st.text_input("อีเมล", placeholder="candidate@demo.com หรือ hr@demo.com")
+        email = st.text_input("อีเมล", placeholder="กรอกอีเมลบัญชี")
         password = st.text_input("รหัสผ่าน", type="password")
         if st.button("เข้าสู่ระบบ", type="primary", use_container_width=True):
-            user_rec = DEMO_USERS.get(email.strip().lower())
-            if user_rec and password == user_rec["password"]:
+            user_rec = USERS.get(email.strip().lower())
+            if user_rec and user_rec["password"] and password == user_rec["password"]:
                 st.session_state["auth_user"] = {
                     "email": email.strip().lower(),
                     "role": user_rec["role"],
@@ -360,13 +384,14 @@ def _render_login_sidebar():
             else:
                 st.error("อีเมลหรือรหัสผ่านไม่ถูกต้อง")
 
-        st.divider()
-        st.caption("⚡ ล็อกอินด่วน")
-        c1, c2 = st.columns(2)
-        with c1:
-            if st.button("ผู้สมัคร", use_container_width=True, key="login_cand"): _login_as("candidate")
-        with c2:
-            if st.button("HR", use_container_width=True, key="login_hr"): _login_as("hr")
+        if IS_DEMO_MODE:
+            st.divider()
+            st.caption("⚡ ล็อกอินด่วน (Demo Mode)")
+            c1, c2 = st.columns(2)
+            with c1:
+                if st.button("ผู้สมัคร", use_container_width=True, key="login_cand"): _login_as("candidate")
+            with c2:
+                if st.button("HR", use_container_width=True, key="login_hr"): _login_as("hr")
 
 
 def _render_landing_screen():
@@ -379,11 +404,14 @@ def _render_landing_screen():
         """,
         unsafe_allow_html=True,
     )
-    b1, b2, _ = st.columns([1.2, 1.2, 3.6])
-    with b1:
-        if st.button("🧑‍💼 ใช้งานฝั่งผู้สมัคร", type="primary", use_container_width=True): _login_as("candidate")
-    with b2:
-        if st.button("📊 ใช้งานฝั่ง HR", use_container_width=True): _login_as("hr")
+    if IS_DEMO_MODE:
+        b1, b2, _ = st.columns([1.2, 1.2, 3.6])
+        with b1:
+            if st.button("🧑‍💼 ใช้งานฝั่งผู้สมัคร", type="primary", use_container_width=True): _login_as("candidate")
+        with b2:
+            if st.button("📊 ใช้งานฝั่ง HR", use_container_width=True): _login_as("hr")
+    else:
+        st.info("กรุณาเข้าสู่ระบบผ่านแถบด้านซ้ายเพื่อเริ่มใช้งาน")
 
 
 def _render_candidate_portal():
@@ -468,12 +496,49 @@ def _render_candidate_portal():
         _append_chat("candidate", "assistant", reply, cand_id)
 
 
+def _render_side_by_side_comparison(eval_records: list[tuple[dict, dict, int]]):
+    if len(eval_records) < 2:
+        return
+
+    st.markdown("#### ⚖️ เปรียบเทียบผู้สมัครแบบเคียงข้างกัน (Side-by-Side)")
+    options_map = {
+        f"{c.get('name', '-')} ({c.get('target_role', '-')}) — {ev['score']}/100": (c, ev)
+        for c, ev, _ in sorted(eval_records, key=lambda x: x[1]["score"], reverse=True)
+    }
+    default_keys = list(options_map.keys())[: min(3, len(options_map))]
+    selected_labels = st.multiselect(
+        "เลือกผู้สมัครเพื่อเปรียบเทียบ (แนะนำ 2–3 คน)",
+        options=list(options_map.keys()),
+        default=default_keys,
+        max_selections=3,
+        key="hr_compare_select",
+    )
+
+    if len(selected_labels) >= 2:
+        cols = st.columns(len(selected_labels))
+        for col, lbl in zip(cols, selected_labels):
+            cand, ev = options_map[lbl]
+            with col:
+                st.markdown('<div class="compare-card">', unsafe_allow_html=True)
+                st.markdown(f"**👤 {cand.get('name', '-')}**")
+                st.caption(f"🎯 {cand.get('target_role', '-')} | 📞 {cand.get('contact', '-')}")
+                st.metric("Fit Score", f"{ev['score']}/100", ev["level"])
+                st.progress(ev["score"] / 100)
+                st.write(f"- **Skills:** {ev['skills_score']}/100")
+                st.write(f"- **Experience:** {ev['exp_score']}/100")
+                st.write(f"- **Completeness:** {ev['completeness_score']}/100")
+                kw_text = ", ".join(ev["matched_keywords"]) if ev["matched_keywords"] else "-"
+                st.caption(f"**คีย์เวิร์ดตรง:** {kw_text}")
+                st.caption(f"**เหตุผล:** {ev['reason']}")
+                st.markdown("</div>", unsafe_allow_html=True)
+
+
 def _render_hr_dashboard():
     st.markdown(
         """
         <div class="hr-banner">
             <div class="hr-banner-title">📊 HR Dashboard & JD Fit Scoring</div>
-            <p class="hr-banner-sub">เทียบคะแนนผู้สมัครกับ Job Description แยกมิติทักษะ/ประสบการณ์ และสั่งงาน AI Talent Assistant</p>
+            <p class="hr-banner-sub">เทียบคะแนนผู้สมัครกับ Job Description เปรียบเทียบรายบุคคล และส่งออกรายงาน CSV/PDF</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -514,23 +579,39 @@ def _render_hr_dashboard():
         _render_score_donut(eval_records)
 
         ranked = sorted(eval_records, key=lambda x: x[1]["score"], reverse=True)
-        st.dataframe(
-            pd.DataFrame([
-                {
-                    "อันดับ": rank,
-                    "ชื่อ-นามสกุล": c.get("name", "-"),
-                    "ตำแหน่ง": c.get("target_role", "-"),
-                    "รวม": f"{ev['score']}/100",
-                    "Skills": ev["skills_score"],
-                    "Exp": ev["exp_score"],
-                    "Complete": ev["completeness_score"],
-                    "ระดับ": ev["level"],
-                }
-                for rank, (c, ev, _) in enumerate(ranked, 1)
-            ]),
-            hide_index=True,
-            use_container_width=True,
-        )
+        summary_df = pd.DataFrame([
+            {
+                "อันดับ": rank,
+                "ชื่อ-นามสกุล": c.get("name", "-"),
+                "ตำแหน่ง": c.get("target_role", "-"),
+                "รวม": ev["score"],
+                "Skills": ev["skills_score"],
+                "Exp": ev["exp_score"],
+                "Complete": ev["completeness_score"],
+                "ระดับ": ev["level"],
+                "ติดต่อ": c.get("contact", "-"),
+                "คีย์เวิร์ดที่ตรง": ", ".join(ev["matched_keywords"]),
+                "เหตุผล": ev["reason"],
+            }
+            for rank, (c, ev, _) in enumerate(ranked, 1)
+        ])
+
+        t_head, t_export = st.columns([4, 1.3], vertical_alignment="center")
+        with t_head:
+            st.markdown("<div style='font-weight:700; font-size:0.95rem;'>📋 สรุปอันดับและคะแนนผู้สมัคร</div>", unsafe_allow_html=True)
+        with t_export:
+            csv_bytes = summary_df.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                "📥 ส่งออกตาราง (CSV)",
+                data=csv_bytes,
+                file_name="hr_candidate_ranking.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+
+        st.dataframe(summary_df, hide_index=True, use_container_width=True)
+        st.write("")
+        _render_side_by_side_comparison(eval_records)
 
     st.write("")
     c_s, c_b = st.columns([4, 1])
