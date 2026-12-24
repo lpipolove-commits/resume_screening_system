@@ -288,3 +288,75 @@ def ask_hr_agent(candidates: list[dict], user_message: str, job_description: str
 def run_hr_agent(user_message: str, candidates: list[dict] | None = None, **kwargs) -> str:
     """ฟังก์ชันหลักที่รองรับการเรียกใช้งาน HR Agent"""
     return ask_hr_agent(candidates or [], user_message, job_description=kwargs.get("job_description", ""))
+
+from difflib import SequenceMatcher
+
+
+def check_resume_authenticity(target_cand: dict, all_candidates: list[dict]) -> dict:
+    """ตรวจสอบความซ้ำซ้อนกับผู้สมัครคนอื่นในระบบ และวิเคราะห์ความน่าเชื่อถือด้วย AI"""
+    target_id = str(target_cand.get("id", ""))
+    target_text = (target_cand.get("resume_text") or "").strip().lower()
+    target_words = set(_extract_keywords(target_text))
+
+    # 1. ตรวจความซ้ำซ้อนกับเรซูเม่คนอื่นในระบบ
+    max_sim = 0.0
+    most_similar_name = None
+
+    if target_text:
+        for other in all_candidates:
+            if str(other.get("id", "")) == target_id:
+                continue
+            other_text = (other.get("resume_text") or "").strip().lower()
+            if not other_text:
+                continue
+
+            # ผสม SequenceMatcher กับ Word Overlap เพื่อความแม่นยำ
+            seq_ratio = SequenceMatcher(None, target_text[:2000], other_text[:2000]).ratio()
+            other_words = set(_extract_keywords(other_text))
+            word_ratio = (
+                len(target_words & other_words) / len(target_words | other_words)
+                if (target_words and other_words)
+                else 0.0
+            )
+            sim = max(seq_ratio, word_ratio)
+            if sim > max_sim:
+                max_sim = sim
+                most_similar_name = other.get("name", "ไม่ระบุชื่อ")
+
+    sim_pct = round(max_sim * 100)
+    if sim_pct >= 70:
+        dup_status = "เสี่ยงสูง (คล้ายคนอื่นมาก)"
+    elif sim_pct >= 45:
+        dup_status = "ปานกลาง (มีข้อความซ้ำบางส่วน)"
+    else:
+        dup_status = "ปกติ (ไม่พบความซ้ำซ้อนเด่นชัด)"
+
+    # 2. ให้ AI วิเคราะห์ความสมเหตุสมผลและสร้างคำถามยืนยันความจริง
+    client = _get_client()
+    ai_analysis = (
+        "ยังไม่ได้ตั้งค่า GEMINI_API_KEY (ตรวจสอบเบื้องต้นเฉพาะความซ้ำซ้อนในระบบ)"
+    )
+    if client is not None:
+        prompt = (
+            "คุณคือผู้เชี่ยวชาญด้านการตรวจสอบประวัติผู้สมัคร (HR Background & Authenticity Verifier)\n"
+            "จงวิเคราะห์เรซูเม่ต่อไปนี้เพื่อหาจุดที่น่าสงสัยหรือควรตรวจสอบเพิ่มเติม:\n"
+            "1. ความสมเหตุสมผลของข้อมูล (เช่น ช่วงเวลาทำงาน ประสบการณ์เทียบกับตำแหน่ง)\n"
+            "2. ลักษณะข้อความที่ดูเหมือนคัดลอกเทมเพลต/AI สร้างมาแบบลอยๆ ไม่มีรายละเอียดหรือตัวเลขจริง\n"
+            "3. สร้างคำถามสัมภาษณ์เชิงลึก 2 ข้อ เพื่อยืนยันว่าผู้สมัครทำสิ่งนั้นจริงหรือไม่\n\n"
+            f"ชื่อ: {target_cand.get('name', '-')}\n"
+            f"ตำแหน่งที่สมัคร: {target_cand.get('target_role', '-')}\n"
+            f"ประสบการณ์ที่ระบุ: {target_cand.get('responsibilities', '-')}\n"
+            f"เนื้อหาเรซูเม่:\n{target_cand.get('resume_text', '')[:1800]}\n\n"
+            "ตอบเป็นภาษาไทยให้กระชับ เป็นข้อๆ อ่านง่ายสำหรับ HR"
+        )
+        try:
+            ai_analysis = _generate_with_retry(client, MODEL_NAME, prompt)
+        except Exception:
+            ai_analysis = "ไม่สามารถเชื่อมต่อ AI เพื่อวิเคราะห์เชิงลึกได้ชั่วคราว แนะนำให้ดูผลตรวจความซ้ำซ้อนด้านบนประกอบครับ"
+
+    return {
+        "similarity_pct": sim_pct,
+        "similar_to": most_similar_name,
+        "dup_status": dup_status,
+        "ai_analysis": ai_analysis,
+    }
