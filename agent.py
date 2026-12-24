@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import time
 from google import genai
 
@@ -7,21 +9,27 @@ try:
 except ImportError:
     st = None
 
-MODEL_NAME = "gemini-3.8-flash"
+
+def _get_secret_or_env(key: str, default: str = "") -> str:
+    val = os.environ.get(key)
+    if not val and st is not None:
+        try:
+            val = st.secrets.get(key)
+        except Exception:
+            val = None
+    return str(val or default).strip()
+
+
+MODEL_NAME = _get_secret_or_env("GEMINI_MODEL", "gemini-2.5-flash")
 FALLBACK_MODELS = [
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
+    MODEL_NAME,
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
 ]
 
 
 def _get_client():
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key and st is not None:
-        try:
-            api_key = st.secrets.get("GEMINI_API_KEY")
-        except Exception:
-            api_key = None
+    api_key = _get_secret_or_env("GEMINI_API_KEY", "")
     if not api_key:
         return None
     return genai.Client(api_key=api_key)
@@ -30,7 +38,7 @@ def _get_client():
 def _generate_with_retry(client, model_name: str, prompt: str, retries: int = 1) -> str:
     models_to_try = []
     for m in [model_name] + FALLBACK_MODELS:
-        if m and "2.5-flash-lite" not in m and m not in models_to_try:
+        if m and m not in models_to_try:
             models_to_try.append(m)
 
     last_error = None
@@ -40,11 +48,11 @@ def _generate_with_retry(client, model_name: str, prompt: str, retries: int = 1)
             try:
                 response = client.models.generate_content(model=current_model, contents=prompt)
                 if response and response.text:
-                    return response.text
+                    return response.text.strip()
             except Exception as e:
                 last_error = e
                 err_str = str(e)
-                if "503" in err_str or "UNAVAILABLE" in err_str:
+                if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
                     time.sleep(0.5 * (attempt + 1))
                     continue
                 if "404" in err_str or "NOT_FOUND" in err_str:
@@ -52,6 +60,134 @@ def _generate_with_retry(client, model_name: str, prompt: str, retries: int = 1)
                 break
 
     raise last_error or RuntimeError("ไม่สามารถเชื่อมต่อโมเดล AI ได้ในขณะนี้ครับ")
+
+
+def _extract_keywords(text: str) -> list[str]:
+    tokens = re.findall(r"[a-zA-Z0-9+#.-]{2,}|[ก-๙]{2,}", (text or "").lower())
+    stop_words = {
+        "and", "the", "for", "with", "from", "this", "that", "are", "job", "role",
+        "งาน", "ตำแหน่ง", "ต้องการ", "สามารถ", "มี", "และ", "หรือ", "ของ", "ใน", "ที่",
+    }
+    seen = []
+    for tok in tokens:
+        if tok not in stop_words and tok not in seen:
+            seen.append(tok)
+    return seen
+
+
+def evaluate_candidate_against_jd(candidate_profile: dict, job_description: str = "") -> dict:
+    """ประเมินคะแนน 0-100 แยกมิติ (skills, experience, completeness) แบบมี fallback เสมอ"""
+    name = (candidate_profile.get("name") or "").strip()
+    role = (candidate_profile.get("target_role") or "").strip()
+    contact = (candidate_profile.get("contact") or "").strip()
+    resp = (candidate_profile.get("responsibilities") or "").strip()
+    resume_text = (candidate_profile.get("resume_text") or "").strip()
+    combined = f"{name} {role} {contact} {resp} {resume_text}".lower()
+
+    completeness = 0
+    if name and name != "-":
+        completeness += 20
+    if role and role != "-":
+        completeness += 25
+    if contact and contact != "-":
+        completeness += 15
+    if len(resp) >= 15:
+        completeness += 20
+    elif resp and resp != "-":
+        completeness += 10
+    if len(resume_text) >= 200:
+        completeness += 20
+    elif len(resume_text) >= 50:
+        completeness += 12
+    elif resume_text:
+        completeness += 6
+    completeness = min(100, completeness)
+
+    jd_clean = (job_description or "").strip()
+    if jd_clean:
+        jd_terms = _extract_keywords(jd_clean)
+        if jd_terms:
+            matched_terms = [t for t in jd_terms if t in combined]
+            skills_score = min(100, int((len(matched_terms) / len(jd_terms)) * 100))
+        else:
+            skills_score = 50
+            matched_terms = []
+    else:
+        default_skills = [
+            "python", "sql", "data", "analyst", "excel", "power bi", "tableau",
+            "react", "javascript", "marketing", "seo", "machine learning", "ai",
+        ]
+        matched_terms = [s for s in default_skills if s in combined]
+        skills_score = min(100, 35 + len(matched_terms) * 10)
+
+    exp_score = 20
+    if len(resp) >= 20:
+        exp_score += 35
+    elif resp and resp != "-":
+        exp_score += 20
+    if len(resume_text) >= 250:
+        exp_score += 45
+    elif len(resume_text) >= 80:
+        exp_score += 30
+    elif resume_text:
+        exp_score += 15
+    exp_score = min(100, exp_score)
+
+    total_score = round(skills_score * 0.45 + exp_score * 0.35 + completeness * 0.20)
+    total_score = max(0, min(100, total_score))
+
+    if total_score >= 80:
+        level = "Strong Fit"
+    elif total_score >= 60:
+        level = "Good Fit"
+    elif total_score >= 40:
+        level = "Moderate"
+    else:
+        level = "Needs Info"
+
+    reason = (
+        f"ตรงคีย์เวิร์ด {len(matched_terms)} รายการ"
+        if matched_terms
+        else "อิงจากความครบถ้วนของโปรไฟล์และเรซูเม่"
+    )
+
+    client = _get_client()
+    if client is not None and jd_clean:
+        prompt = (
+            "ประเมินความเหมาะสมของผู้สมัครกับ Job Description เป็น JSON เท่านั้น "
+            'รูปแบบ: {"score": 0-100, "level": "Strong Fit|Good Fit|Moderate|Needs Info", "reason": "สรุปสั้น 1 ประโยค"}\n'
+            f"JD:\n{jd_clean[:1000]}\n\n"
+            f"Candidate:\nชื่อ: {name}\nตำแหน่งที่สนใจ: {role}\nประสบการณ์: {resp[:500]}\nเรซูเม่: {resume_text[:1200]}"
+        )
+        try:
+            raw = _generate_with_retry(client, MODEL_NAME, prompt, retries=1)
+            match = re.search(r"\{.*\}", raw, re.DOTALL)
+            if match:
+                parsed = json.loads(match.group(0))
+                ai_score = max(0, min(100, int(parsed.get("score", total_score))))
+                ai_level = str(parsed.get("level") or level)
+                ai_reason = str(parsed.get("reason") or reason)
+                return {
+                    "score": ai_score,
+                    "level": ai_level,
+                    "skills_score": skills_score,
+                    "exp_score": exp_score,
+                    "completeness_score": completeness,
+                    "matched_keywords": matched_terms[:8],
+                    "reason": ai_reason,
+                }
+        except Exception:
+            pass
+
+    return {
+        "score": total_score,
+        "level": level,
+        "skills_score": skills_score,
+        "exp_score": exp_score,
+        "completeness_score": completeness,
+        "matched_keywords": matched_terms[:8],
+        "reason": reason,
+    }
 
 
 def ask_career_agent(candidate_profile: dict, user_message: str) -> str:
@@ -90,7 +226,7 @@ def ask_career_agent(candidate_profile: dict, user_message: str) -> str:
         )
 
 
-def ask_hr_agent(candidates: list[dict], user_message: str) -> str:
+def ask_hr_agent(candidates: list[dict], user_message: str, job_description: str = "") -> str:
     """AI HR Talent Assistant สำหรับค้นหา คัดกรอง และเปรียบเทียบผู้สมัคร"""
     client = _get_client()
 
@@ -99,12 +235,14 @@ def ask_hr_agent(candidates: list[dict], user_message: str) -> str:
 
     summaries = []
     for c in candidates[:15]:
+        ev = evaluate_candidate_against_jd(c, job_description)
         summaries.append(
-            f"- ชื่อ: {c.get('name')} | ตำแหน่งที่สนใจ: {c.get('target_role')} | ติดต่อ: {c.get('contact')}\n"
+            f"- ชื่อ: {c.get('name')} | ตำแหน่งที่สนใจ: {c.get('target_role')} | คะแนนเบื้องต้น: {ev['score']}/100 ({ev['level']}) | ติดต่อ: {c.get('contact')}\n"
             f"  หน้าที่/ประสบการณ์: {c.get('responsibilities', '-')}\n"
             f"  เนื้อหาเรซูเม่: {c.get('resume_text', '')[:600]}"
         )
     pool_text = "\n\n".join(summaries)
+    jd_block = f"เกณฑ์ตำแหน่ง / Job Description:\n{job_description}\n\n" if (job_description or "").strip() else ""
 
     if client is None:
         keywords = [w.lower() for w in user_message.split() if len(w) >= 2]
@@ -122,6 +260,7 @@ def ask_hr_agent(candidates: list[dict], user_message: str) -> str:
 
     prompt = (
         "คุณคือ AI HR Talent Assistant ที่ช่วย HR ค้นหาและคัดเลือกผู้สมัคร\n"
+        f"{jd_block}"
         f"รายชื่อและข้อมูลผู้สมัครในระบบ:\n{pool_text}\n\n"
         f"ความต้องการหรือคำถามของ HR:\n{user_message}\n\n"
         "ให้ระบุชื่อผู้สมัครที่ตรงกับความต้องการ เรียงตามความเหมาะสม พร้อมเหตุผลสั้นๆ และจุดที่ควรซักถามเพิ่มเติม"
@@ -148,4 +287,4 @@ def ask_hr_agent(candidates: list[dict], user_message: str) -> str:
 
 def run_hr_agent(user_message: str, candidates: list[dict] | None = None, **kwargs) -> str:
     """ฟังก์ชันหลักที่รองรับการเรียกใช้งาน HR Agent"""
-    return ask_hr_agent(candidates or [], user_message)
+    return ask_hr_agent(candidates or [], user_message, job_description=kwargs.get("job_description", ""))
